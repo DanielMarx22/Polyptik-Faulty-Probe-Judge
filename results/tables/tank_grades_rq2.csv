@@ -1,0 +1,33 @@
+set,context,method,checks,agree_with_truth_pct,false_alarm_pct,real_problem_checks,real_problem_hidden,raw_wrong_fixed_pct
+test,both,raw,562,86.48,13.52,34,0,
+test,both,ocean_only,562,89.5,3.56,34,34,73.68
+test,both,physics_only,562,97.69,2.31,34,0,82.89
+test,both,two_step,562,94.84,5.16,34,0,61.84
+test,clean,raw,5859,100.0,0.0,0,0,
+test,clean,ocean_only,5859,95.65,0.0,0,0,
+test,clean,physics_only,5859,100.0,0.0,0,0,
+test,clean,two_step,5859,100.0,0.0,0,0,
+test,real event,raw,1828,100.0,0.0,239,0,
+test,real event,ocean_only,1828,79.65,0.33,239,193,
+test,real event,physics_only,1828,100.0,0.0,239,0,
+test,real event,two_step,1828,100.0,0.0,239,0,
+test,sensor fault,raw,1751,86.01,13.99,0,0,
+test,sensor fault,ocean_only,1751,96.92,3.08,0,0,77.96
+test,sensor fault,physics_only,1751,98.17,1.83,0,0,87.76
+test,sensor fault,two_step,1751,97.72,2.28,0,0,84.49
+tune,both,raw,486,89.09,10.91,75,0,
+tune,both,ocean_only,486,77.16,2.47,75,75,77.36
+tune,both,physics_only,486,98.56,1.44,75,0,86.79
+tune,both,two_step,486,96.09,3.91,75,0,64.15
+tune,clean,raw,6068,100.0,0.0,0,0,
+tune,clean,ocean_only,6068,94.84,0.0,0,0,
+tune,clean,physics_only,6068,100.0,0.0,0,0,
+tune,clean,two_step,6068,100.0,0.0,0,0,
+tune,real event,raw,1476,100.0,0.0,135,0,
+tune,real event,ocean_only,1476,79.27,0.14,135,127,
+tune,real event,physics_only,1476,100.0,0.0,135,0,
+tune,real event,two_step,1476,100.0,0.0,135,0,
+tune,sensor fault,raw,1970,85.63,14.37,0,0,
+tune,sensor fault,ocean_only,1970,95.38,3.86,0,0,73.14
+tune,sensor fault,physics_only,1970,96.9,3.1,0,0,78.45
+tune,sensor fault,two_step,1970,96.24,3.76,0,0,73.85

@@ -1,0 +1,10 @@
+kind,run,sensitivity,drift,level,recovery,swing
+reef,default,1,0.1,77.0,6.0,16.8
+reef,default,2,0.1,79.4,5.8,14.8
+reef,default,3,0.1,80.1,7.0,12.8
+reef,default,4,0.1,75.6,7.8,16.5
+reef,default,5,0.2,69.2,9.1,21.5
+reef,level_free,3,0.3,0.1,33.9,65.7
+reef,level_free,5,0.4,0.0,29.5,70.0
+simulated tank,default,5,0.0,81.6,0.0,18.4
+simulated tank,level_free,5,0.0,0.0,0.0,100.0

@@ -1,0 +1,15 @@
+kind,run,sensitivity,CRITICAL,STABLE,WARNING,windows
+reef,default,1,0.9,83.3,15.7,40342
+reef,default,2,1.2,74.1,24.7,40342
+reef,default,3,1.8,58.8,39.3,40342
+reef,default,4,3.0,49.5,47.5,40342
+reef,default,5,6.7,38.2,55.1,40342
+reef,level_free,3,1.4,91.5,7.1,40342
+reef,level_free,5,4.6,81.0,14.4,40342
+simulated tank,default,1,0.0,100.0,0.0,964
+simulated tank,default,2,0.0,100.0,0.0,964
+simulated tank,default,3,0.0,100.0,0.0,964
+simulated tank,default,4,0.0,100.0,0.0,964
+simulated tank,default,5,0.0,94.9,5.1,964
+simulated tank,level_free,3,0.0,100.0,0.0,964
+simulated tank,level_free,5,0.0,99.1,0.9,964

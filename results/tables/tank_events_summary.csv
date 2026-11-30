@@ -1,0 +1,12 @@
+category,kind,test,tune
+real_event,ato_stopped,10,7
+real_event,ato_stuck_on,21,15
+real_event,bad_water_change,21,18
+real_event,heater_stuck_on,17,16
+real_event,power_cut,13,12
+sensor_fault,calibration,16,14
+sensor_fault,drift,13,18
+sensor_fault,offset,12,12
+sensor_fault,out_of_water,11,12
+sensor_fault,spike,19,13
+sensor_fault,stuck,11,14

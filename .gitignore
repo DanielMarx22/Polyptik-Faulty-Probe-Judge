@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+spark-warehouse/
+.pytest_cache/
+
+# OS artifacts
+Thumbs.db
+.DS_Store
+
+# LaTeX build output
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.bbl
+*.blg
+
+# submission archives (built from the repo)
+*.zip

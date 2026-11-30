@@ -1,0 +1,16 @@
+# versions used for every number in the report (python 3.14.0, windows 11)
+numpy==2.5.4
+pandas==3.1.0
+pyarrow==26.0.0
+xarray==2026.9.0
+netCDF4==1.7.5
+dask[complete]==2026.8.0
+distributed==2026.8.0
+pyspark==4.2.0
+scikit-learn==1.9.1
+joblib==1.6.0
+gsw==3.6.23
+matplotlib==3.11.2
+seaborn==0.13.2
+requests==2.34.2
+psutil==7.2.2

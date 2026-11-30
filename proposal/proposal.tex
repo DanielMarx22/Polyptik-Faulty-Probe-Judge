@@ -1,0 +1,355 @@
+\documentclass[11pt]{article}
+
+% --- Core Packages ---
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{xcolor}
+
+% --- Custom Formatting ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+    citecolor=blue,
+}
+
+% --- Project Details ---
+\title{\textbf{Project Proposal: Bad Sensor or Real Problem?\\Using 18 Years of Great Barrier Reef Data to Read Home Aquarium Sensors}}
+\author{
+    \textbf{Team Member:} \\
+    Daniel Marx (djmarx1@crimson.ua.edu) \\
+    \vspace{5pt} \\
+    \textit{Course: CS 523 - Python for BigData} \\
+    \textit{Instructor: Prof. Sayanton Dibbo}
+}
+\date{October 6, 2026}
+
+\begin{document}
+
+\maketitle
+
+\section{Problem Statement}
+
+Reef-aquarium controllers like the Neptune Apex measure temperature, pH, salinity
+and ORP about every ten minutes, and add-on analysers like the Neptune Trident test
+alkalinity, calcium, magnesium, nitrate and phosphate a few times a day. Hobbyists
+act on these numbers: they dose chemicals and additives, do water changes, and
+decide whether the tank is healthy. The problem is that a reading gets trusted as
+long as it looks like a number, and probes fail all the time. They drift as they
+get dirty, read the calibration fluid while being calibrated, read room air when
+someone lifts them out, get stuck on one value, or keep reporting after the
+instrument has died.
+
+In the ocean, a strange reading is easy to explain. If a reef sensor suddenly
+reports a salinity of 1.010, it is almost certainly a broken sensor, because the
+ocean cannot change that fast. In a home tank the same reading could be either one.
+It could be a bad probe, or it could be a real and dangerous problem: the
+auto top-off stuck on and flooded the tank with fresh water, or a water change was
+done with the wrong salt mix. Those two cases need opposite responses. A bad probe
+should be ignored and cleaned. A real swing needs action right away. Getting it
+wrong in either direction is bad: ignoring a real problem can kill a tank, and
+reacting to a broken probe means dosing or changing water for no reason.
+
+I built Polyptik, an AI assistant for reef aquariums that is currently in a closed
+trial with real users. At its core is a grading engine that reads a tank's sensor
+history and rates the tank as Stable, Warning or Critical. For each parameter it
+checks how far the value is from its target, how much it swung in the last 24
+hours, whether it is drifting in one direction, how old the reading is, and whether
+the tank is still recovering from a recent problem. Right now it treats every
+reading as real. In September 2026 one tester's Trident NP analyser broke and kept
+reporting nitrate at $-0.1$ ppm and phosphate at $0.0$ ppm, and neither Polyptik nor
+anything else in the hobby flagged it as a broken sensor. Even a basic range check
+would have caught a negative nitrate reading; the harder cases are readings that are
+possible but wrong.
+
+Ocean scientists already have standard ways to catch bad sensor readings: the U.S.
+QARTOD tests~\cite{qartod}, and the quality flags that Australia's Integrated Marine
+Observing System (IMOS) puts on every value~\cite{imos}. As far as I can find,
+nobody has tried to bring these to home aquariums, where the hard part is not
+spotting a strange reading but deciding whether it is the sensor or the water.
+There is also no public dataset of aquarium sensor faults. Finally, I want to check
+the other half of the question: is the ``stability'' that aquarium software asks for
+anything like what corals actually live with on a real reef?
+
+\textbf{Research Questions}
+\begin{itemize}[leftmargin=3.2em]
+    \item[RQ1:] If I hide the experts' quality flags, how well can simple
+    rule-based tests, an unsupervised anomaly detector, and a supervised model find
+    the same bad readings on their own, across millions of Great Barrier Reef
+    sensor readings?
+    \item[RQ2:] In home-tank data, can a detector built from the ocean data tell a
+    bad sensor reading apart from a real swing, like an auto top-off failure or a
+    water change? How many wrong grades does it prevent without hiding real
+    problems?
+    \item[RQ3:] If I run Polyptik's grading engine on years of natural reef data,
+    does it call a healthy coral reef stable? If not, which checks does the reef
+    fail, and does that mean the engine is too strict?
+    \item[RQ4:] How do pandas, Dask and Spark compare in speed and memory as the data
+    gets bigger, for cleaning the data, building the features, and running the
+    grader?
+\end{itemize}
+
+\section{Proposed Solution}
+
+The plan is to use the ocean data to learn what a broken sensor looks like, then
+use that in a home tank to separate broken sensors from real swings, and finally
+measure what this does to the grades Polyptik gives. I am reusing the grading
+engine I already wrote for Polyptik without changing it, so the new pieces are the
+detector and the test data.
+
+\begin{enumerate}[leftmargin=*]
+    \item Learn what a bad sensor looks like. IMOS moorings on the Great Barrier
+    Reef have recorded reef water since 2007, and every value has its own quality
+    flag (good, probably good, probably bad, bad). The flag is per variable, so at
+    the same moment the temperature can be marked good and the salinity bad.
+    Looking at sample files, the bad flags mostly mark three things that also happen
+    in home tanks: the sensor reading air before it goes in or after it comes out
+    (like a probe lifted out during maintenance), slow drift as the sensor gets
+    fouled (like a dirty probe), and single spikes. The overlap with an aquarium
+    controller is mainly temperature and salinity.
+    \item Build features that describe the shape of a change. For each reading I
+    will compute rolling-window statistics: the mean, standard deviation, range,
+    rate of change, how many identical values in a row, and how far the reading is
+    from that sensor's normal value for that hour of the day. On the tank side I add
+    the clues that separate a sensor from the water: whether the change is faster
+    than the tank could physically change, whether the other probes moved at the
+    same moment, and what happened afterwards (a real water change steps down and
+    stays there; a sensor fault comes back, freezes, or keeps drifting).
+    \item Compare three kinds of detector: the standard QARTOD rules (using the
+    \texttt{ioos\_qc} library), an Isolation Forest~\cite{iforest}, and supervised
+    tree models (Random Forest and gradient boosting) trained on the IMOS flags.
+    These answer the first question: does this look like a broken sensor? In a tank
+    that is not enough, because a real water change also looks sudden, and the
+    ocean data has no examples of real swings to learn from. So the detector works
+    in two steps. The ocean-trained model flags anything that looks like a sensor
+    fault, and then the tank checks from step 2 decide whether the water could
+    really have done that. Only if it could not is the reading treated as a bad
+    sensor.
+    \item Make realistic test data for tanks. Polyptik has only a handful of real
+    users and about two months of data, and nobody has logged a water change yet,
+    so there are no real examples of either case to test on. I will take clean
+    stretches of real Polyptik data and add two kinds of made-up events at known
+    times. The first is sensor faults: stuck values, spikes, slow drift, sudden
+    offsets, calibration-fluid readings, and out-of-water readings. The second is
+    real swings, built from simple physics using the tank's volume. For example, a
+    water change that replaces 20\% of a 40 gallon tank with water mixed too low,
+    an auto top-off that sticks on and slowly lowers salinity, an auto top-off that
+    stops and lets salinity creep up as water evaporates, a heater stuck on, or a
+    power cut that drops the temperature. Because I made every event, I know
+    exactly which is which.
+    \item Measure the effect on grades. I run the grading engine on each stretch
+    three ways: the clean data, the data with events added, and the same data after
+    the detector has removed what it thinks are sensor faults. A good detector
+    should undo the wrong grades caused by bad sensors but leave the real swings in,
+    so the grade still warns the owner.
+    \item Check what stable really means. The grading engine only needs a list of
+    timestamps and values, so I can run it on 7-day windows across all 18 years of
+    reef data, at all five sensitivity settings, and see how a natural reef scores.
+    \item Put the result back into Polyptik. The Polyptik server runs on a small
+    512 MB instance and does not include NumPy or pandas, so I will turn the best
+    detector into a small set of plain-Python rules that run before the grader, and
+    measure how much accuracy that costs. It only goes into the app if it raises
+    few enough false alarms on real tanks.
+\end{enumerate}
+
+What I think is new here:
+\begin{enumerate}[leftmargin=*]
+    \item As far as I can tell, this is the first study of sensor faults in home
+    reef-aquarium data, and the first to try to separate a broken sensor from a real
+    swing in a tank using what ocean sensors teach us.
+    \item It judges the detector by what it does to a real grading engine's
+    verdicts, including the dangerous case of hiding a real problem, not just by
+    whether a point looks unusual.
+    \item It checks an aquarium ``stability'' standard against 18 years of real reef
+    data.
+    \item A reusable generator of realistic aquarium sensor faults and real tank
+    events, built from physics, since no real labelled data exists.
+\end{enumerate}
+
+\section{Background and Related Work}
+\begin{itemize}[leftmargin=*]
+    \item QARTOD temperature and salinity manual~\cite{qartod}. This defines the
+    standard real-time tests used by U.S. ocean sensors (range, spike, rate of
+    change, flat line), and it is my rule-based baseline. These tests assume that a
+    sudden change is the sensor, which is right for the ocean and wrong for a tank,
+    where sudden changes really happen.
+    \item IMOS Australian National Mooring Network~\cite{imos}. Long, frequent
+    temperature and salinity records, including moorings on the Great Barrier Reef
+    and a pH mooring at Heron Island. Every value is flagged by automatic tests plus
+    a person reviewing the data. This is where my labels come from, and it is the
+    reef data I run the grader on.
+    \item Hofmann et al.~\cite{hofmann}. They collected pH sensor data from many
+    ocean environments, from polar seas to coral reefs, and found that the pH range
+    over a month went from 0.024 to 1.43 units depending on the place. Nobody has
+    compared this kind of natural variation with the standards aquarium keepers are
+    told to follow, which is what RQ3 does.
+    \item Dask~\cite{dask} and Spark~\cite{spark}, the two frameworks I compare in
+    RQ4.
+\end{itemize}
+
+\section{Methodology \& Dataset}
+
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Data Collection:}
+    \begin{itemize}
+        \item IMOS Great Barrier Reef moorings~\cite{imos}: I checked the files, and
+        there are about 1,400 NetCDF files totalling 13 GB from 9 reef sites between
+        2007 and 2025, one file per instrument per deployment (about 6 months). Most
+        are temperature loggers that record every 5 minutes (about 69,000 readings
+        per file). Water-quality meters add salinity, dissolved oxygen, chlorophyll
+        and turbidity, recorded in bursts of about 60 one-second readings every 14
+        minutes (about 1.1 million readings per file). pH is only measured at the
+        Heron Island acidification mooring, every 2 to 3 hours.
+        \item Polyptik data: as of October 6 the database has 31,745 sensor readings
+        from 8 accounts, from July 31 to October 5, 2026. Most are temperature and
+        pH logged every 10 minutes, and it grows every day. This is the base for the
+        tank tests, not the big training set.
+        \item Made-up events: because there are so few real users and no logged
+        water changes or probe failures, most of the tank test events will be ones I
+        create, as described in Section 2. They will be added on top of real tank
+        data, so the normal daily ups and downs underneath them are real. If any
+        tester has a real probe failure or logs a water change during the semester,
+        I will use it as a small real-world check.
+        \item Privacy: I will only use accounts whose owners agree, replace account
+        ids with random ones, leave out the demo account (its data is generated),
+        and only report totals. No user data leaves my computer.
+    \end{itemize}
+
+    \item \textbf{Implementation:}
+    \begin{itemize}
+        \item Cleaning with Dask and \texttt{xarray}: read the NetCDF files in
+        parallel, convert the time format (days since 1950) to normal timestamps,
+        average each one-second burst into one reading, resample everything to 10
+        minutes to match the Apex, remove duplicate files, handle gaps and missing
+        values, and save everything as Parquet.
+        \item Labels: the reef moorings and the pH mooring use different flag
+        systems (0--9 and 2/3/4), so I will map both to good / suspect / bad. A flag
+        of 0 means ``not checked'', so those values are left out of training
+        instead of being counted as good.
+        \item Converting units for the grader: $^\circ$C to $^\circ$F, and ocean
+        salinity to the specific gravity that aquarium salinity probes report.
+        \item Spark SQL (PySpark in local mode) for summary statistics by site,
+        month and hour of day. These give each sensor its ``normal for this hour''
+        value, which is one of the features.
+        \item Dask DataFrames for the rolling-window features.
+        \item Running the grader on a 7-day window starting every hour, across every
+        site and all five sensitivity settings. That is millions of grader runs, so
+        I will do it once with Dask and once with Spark, plus a normal
+        single-process loop as the baseline.
+        \item scikit-learn for the models. I will split train and test by instrument
+        deployment instead of by random rows, since neighbouring readings are almost
+        identical and a random split would leak.
+        \item A small Python generator for the made-up tank events, using a basic
+        mixing calculation (how much the salinity changes when a given amount of
+        fresh or salt water goes into a tank of a given size) and typical heating
+        and cooling rates.
+        \item Matplotlib and Seaborn for figures, and one Tableau or D3 view
+        comparing reef and tank grades over time.
+        \item Hardware: my own laptop (Dask and Spark both in local mode), with
+        Google Colab as a backup. No GPU needed.
+    \end{itemize}
+
+    \item \textbf{Evaluation Metrics:}
+    \begin{itemize}
+        \item RQ1: precision, recall, F1 and PR-AUC against the IMOS ``bad'' and
+        ``probably bad'' flags. Bad values are rare (0.08\% of the temperature
+        readings in one file I checked), so plain accuracy would be meaningless.
+        Bad values also come in runs, so I will score both per reading and per
+        event (was the fault caught at all, and how quickly).
+        \item RQ2: how many sensor faults are caught; how many real swings are
+        wrongly called sensor faults, which I treat as the most important number
+        because it means hiding a real problem; how many wrong grades are fixed; how
+        long it takes to catch a fault; and how many false alarms it raises per tank
+        per week on clean real data.
+        \item RQ3: what share of reef weeks get Stable, Warning or Critical at each
+        sensitivity setting, and which checks fail most.
+        \item RQ4: run time and peak memory at 1\%, 10\% and 100\% of the data for
+        pandas, Dask and Spark, for each of those three jobs.
+    \end{itemize}
+
+    \item \textbf{Limitations:} The biggest one is that the tank results for RQ2
+    rely on events I made up. They will be realistic, but they show what the method
+    can do, not proof that it works on every real tank. To keep myself honest I will
+    tune the detector on one set of made-up events and test it on a separate set
+    made with different settings, so it cannot just memorise my own generator. Some
+    IMOS flags come from automatic spike and flat-line tests, so a model might just
+    learn those rules back. The easiest bad values sit at the start and end of each
+    file (the sensor reading air on deck), so a model could score well just by
+    learning ``the first hour of a file is bad''. I will trim those edges from
+    training and report them separately. The flags also do not say why a value was
+    bad, so the fault type has to be inferred from its pattern. Most of the ocean
+    data is temperature and salinity, so the detector will mainly cover those two,
+    and pH is only used in RQ3. Finally, a reef is not a fish tank, so RQ3 compares
+    the standard to nature without claiming tanks should copy the ocean.
+\end{enumerate}
+
+\section{Project Timeline (Milestones)}
+\begin{table}[h]
+    \centering
+    \caption{Proposed Project Schedule}
+    \begin{tabular}{@{}llp{10cm}@{}}
+        \toprule
+        \textbf{Week} & \textbf{Date} & \textbf{Deliverable / Goal} \\ \midrule
+        Week 8  & Oct 6        & Proposal. Set up Dask, PySpark and \texttt{ioos\_qc}. Download the IMOS files and export the Polyptik data. \\
+        Week 9--10 & Oct 13--25 & Clean the ocean data with Dask, convert it to Parquet, map the flags, and run the Spark SQL summaries. \\
+        Week 11 & Oct 26--Nov 1 & Run the grader on the reef data (first RQ3 results), build the features, and set up the QARTOD baseline. \\
+        Week 12--13 & Nov 2--15 & Train the Isolation Forest and supervised models (RQ1) and build the generator for fake sensor faults and real tank events. \\
+        Week 14 & Nov 16--22 & Test bad sensor vs real swing on the tank data and grade it clean, with events, and filtered (RQ2). Privacy review. \\
+        Week 15 & Nov 23--29 & Speed and memory comparison (RQ4), add the simple detector to Polyptik if it is good enough, and make the figures. \\
+        Week 16 & Dec 1        & Final report and presentation. \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{Division of Labor}
+I am the only member of this team, so I will do all of the work: getting and
+cleaning the data, building the fake event generator, building and evaluating the
+models, the speed comparison, the figures, adding the detector to Polyptik, and the
+final report and presentation.
+
+\begin{thebibliography}{9}
+
+\bibitem{qartod}
+U.S. Integrated Ocean Observing System.
+\newblock \emph{Manual for Real-Time Quality Control of In-situ Temperature and
+Salinity Data}, Update~2.
+\newblock QARTOD, March 2020.
+\newblock \url{https://cdn.ioos.noaa.gov/media/2020/03/QARTOD_TS_Manual_Update2_200324_final.pdf}
+
+\bibitem{imos}
+Integrated Marine Observing System (IMOS).
+\newblock Australian National Mooring Network (ANMN): Queensland and Northern
+Australia sub-facility, temperature and salinity time series.
+\newblock Australian Ocean Data Network. \url{https://catalogue-imos.aodn.org.au}
+
+\bibitem{hofmann}
+G.~E. Hofmann, J.~E. Smith, K.~S. Johnson, et~al.
+\newblock High-frequency dynamics of ocean pH: a multi-ecosystem comparison.
+\newblock \emph{PLoS ONE}, 6(12):e28983, 2011.
+\newblock doi:10.1371/journal.pone.0028983
+
+\bibitem{iforest}
+F.~T. Liu, K.~M. Ting, and Z.-H. Zhou.
+\newblock Isolation forest.
+\newblock In \emph{Proc.\ IEEE International Conference on Data Mining (ICDM)},
+pages 413--422, 2008.
+
+\bibitem{dask}
+M.~Rocklin.
+\newblock Dask: Parallel computation with blocked algorithms and task scheduling.
+\newblock In \emph{Proc.\ 14th Python in Science Conference (SciPy)}, pages
+126--132, 2015.
+
+\bibitem{spark}
+M.~Zaharia, R.~S. Xin, P.~Wendell, et~al.
+\newblock Apache Spark: a unified engine for big data processing.
+\newblock \emph{Communications of the ACM}, 59(11):56--65, 2016.
+
+\end{thebibliography}
+
+\end{document}

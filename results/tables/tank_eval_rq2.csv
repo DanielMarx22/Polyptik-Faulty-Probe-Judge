@@ -1,0 +1,7 @@
+set,method,fault_readings_caught_pct,fault_events_caught_pct,median_delay_h,real_readings_hidden_pct,real_events_touched_pct,real_events_mostly_hidden_pct,clean_readings_flagged_pct,false_alarms_per_tank_week
+tune,ocean_only,73.7,84.34,0.0,44.49,98.53,67.65,9.62,68.06
+tune,physics_only,23.11,74.7,0.0,1.27,2.94,0.0,0.35,1.56
+tune,two_step,19.16,61.45,0.0,1.27,2.94,0.0,0.35,1.53
+test,ocean_only,75.1,86.59,0.0,40.85,98.78,68.29,9.58,71.22
+test,physics_only,30.49,79.27,0.0,0.0,0.0,0.0,0.03,0.04
+test,two_step,25.59,69.51,0.0,0.0,0.0,0.0,0.03,0.02

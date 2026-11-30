@@ -1,0 +1,31 @@
+kind,sensitivity,parameter,windows,level_out_pct,swing_over_pct,drift_over_pct,median_swing_ratio
+reef,1,Temperature,40342,36.951564126716576,2.48,0.04,0.17
+reef,2,Temperature,40342,50.10658866689802,3.65,0.11,0.19
+reef,3,Temperature,40342,61.68757126567846,5.59,0.22,0.23
+reef,4,Temperature,40342,66.35020574091519,8.91,0.44,0.29
+reef,5,Temperature,40342,74.72857072034108,15.12,1.05,0.39
+simulated tank,1,Temperature,964,0.0,0.0,0.0,0.2
+simulated tank,2,Temperature,964,0.0,0.0,0.0,0.23
+simulated tank,3,Temperature,964,0.0,0.0,0.0,0.28
+simulated tank,4,Temperature,964,0.0,0.0,0.0,0.35
+simulated tank,5,Temperature,964,0.0,0.0,0.0,0.47
+reef,1,Salinity,17780,0.13498312710911137,0.0,0.0,0.01
+reef,2,Salinity,17780,0.13498312710911137,0.0,0.0,0.01
+reef,3,Salinity,17780,0.140607424071991,0.0,0.0,0.01
+reef,4,Salinity,17780,72.85151856017997,0.02,0.01,0.02
+reef,5,Salinity,17780,94.99437570303712,0.04,0.01,0.03
+simulated tank,1,Salinity,964,0.0,0.0,0.0,0.27
+simulated tank,2,Salinity,964,0.0,0.0,0.0,0.31
+simulated tank,3,Salinity,964,0.0,0.0,0.0,0.37
+simulated tank,4,Salinity,964,10.78838174273859,0.0,0.0,0.55
+simulated tank,5,Salinity,964,45.33195020746888,0.1,0.0,0.73
+reef,1,pH,2229,0.0,0.0,0.0,0.05
+reef,2,pH,2229,0.0,0.0,0.0,0.05
+reef,3,pH,2229,0.0,0.0,0.0,0.06
+reef,4,pH,2229,0.08972633467922835,0.0,0.0,0.08
+reef,5,pH,2229,2.512337371018394,0.0,0.0,0.09
+simulated tank,1,pH,964,0.0,0.0,0.0,0.3
+simulated tank,2,pH,964,0.0,0.0,0.0,0.33
+simulated tank,3,pH,964,3.630705394190872,0.0,0.0,0.37
+simulated tank,4,pH,964,16.701244813278006,0.0,0.0,0.47
+simulated tank,5,pH,964,36.410788381742734,0.0,0.0,0.55

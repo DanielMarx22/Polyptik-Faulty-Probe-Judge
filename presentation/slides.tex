@@ -1,0 +1,269 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{../results/figures/}}
+
+\definecolor{reef}{RGB}{0,105,148}
+\setbeamercolor{frametitle}{fg=reef}
+\setbeamercolor{title}{fg=reef}
+\setbeamercolor{structure}{fg=reef}
+
+\title{Bad Sensor or Real Problem?}
+\subtitle{Using 18 years of Great Barrier Reef data to read home aquarium sensors}
+\author{Daniel Marx}
+\institute{CS 523: Python for Big Data \quad Prof.\ Sayanton Dibbo}
+\date{Fall 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{The problem: same reading, opposite responses}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Probe says salinity fell 1.026 $\to$ 1.016}
+\begin{itemize}
+    \item \textbf{On a reef}: impossible in minutes, so the sensor is broken
+    \item \textbf{In a 40-gallon tank}: maybe the probe, or an auto top-off pump stuck on, flooding the tank with fresh water
+\end{itemize}
+\column{0.5\textwidth}
+\textbf{Getting it wrong either way hurts}
+\begin{itemize}
+    \item ignore a real crash $\to$ dead corals
+    \item react to a broken probe $\to$ dosing for nothing
+\end{itemize}
+\vspace{6pt}
+Polyptik's grading engine (Stable / Warning / Critical) currently trusts every reading.
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{Research questions}
+\begin{description}[RQ4]
+    \item[RQ1] Hide the experts' flags: can QARTOD rules, Isolation Forest and tree models find the bad reef readings?
+    \item[RQ2] In a tank, can an ocean-trained detector separate bad probes from real events without hiding real problems?
+    \item[RQ3] Does Polyptik's engine, run unchanged, call a healthy reef ``stable''?
+    \item[RQ4] How do pandas, Dask and Spark compare in time and memory as the data grows?
+\end{description}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{Data and pipeline}
+\begin{columns}[T]
+\column{0.45\textwidth}
+\textbf{IMOS Great Barrier Reef moorings}
+\begin{itemize}
+    \item 10 sites, 2007--2026, 247 deployments
+    \item 1{,}399 NetCDF files, 9.4~GB
+    \item 788.5M raw readings $\to$ 43.3M 10-minute rows
+    \item every value has an expert quality flag
+\end{itemize}
+\textbf{Simulated tanks}: 200 tanks $\times$ 28 days, physics model, 165 probe faults + 150 real events
+\column{0.55\textwidth}
+\small
+\begin{tabular}{ll}
+\toprule
+Stage & Framework \\
+\midrule
+download 1{,}399 files & threads \\
+clean, 10-min bins, units & Dask + xarray \\
+overview, hourly normals & Spark SQL \\
+rolling + climatology features & Dask \\
+detectors (RQ1) & scikit-learn \\
+tank eval, reef grading & Dask + Polyptik \\
+benchmark (RQ4) & pandas / Dask / Spark \\
+\bottomrule
+\end{tabular}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{Surprise: most flags are the sensor on deck}
+\begin{columns}[c]
+\column{0.38\textwidth}
+\begin{itemize}
+    \item 91\% of flagged temperature rows are \textbf{before or after deployment}, reading air
+    \item in the water: only 0.35\% of temperature rows flagged, 9.2\% of salinity
+    \item in-water salinity flags: weeks of a fouled sensor reading slightly off
+\end{itemize}
+$\Rightarrow$ RQ1 uses in-water rows only
+\column{0.62\textwidth}
+\includegraphics[width=\linewidth]{imos_flag_example.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ1: supervised trees recover the flags}
+\begin{columns}[c]
+\column{0.45\textwidth}
+\small
+\begin{tabular}{lrr}
+\toprule
+F1 on held-out deployments & Temp & Salinity \\
+\midrule
+QARTOD rules      & 0.19 & 0.33 \\
+Isolation Forest  & 0.10 & 0.09 \\
+Random forest     & \textbf{0.54} & \textbf{0.78} \\
+Gradient boosting & 0.29 & 0.70 \\
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\begin{itemize}
+    \item split by deployment, weighted sampling: 0.94M training rows stand for 41.9M
+    \item unsupervised $\approx$ chance: unusual reef water is usually real
+    \item rules catch more short runs (21\% vs 2\%)
+\end{itemize}
+\column{0.55\textwidth}
+\includegraphics[width=\linewidth]{rq1_pr_curves.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ1: what the models learned}
+\begin{columns}[c]
+\column{0.45\textwidth}
+\begin{itemize}
+    \item about 92\% of random forest importance is \textbf{distance from the hourly normal} for that site, depth, month and hour
+    \item spike and rate features barely matter
+    \item the model learned ``this sensor reads far from where this reef usually is'', which is the fouled-sensor signature
+\end{itemize}
+\column{0.55\textwidth}
+\includegraphics[width=0.9\linewidth]{rq1_importance.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ2: two questions per reading}
+\begin{enumerate}
+    \item \textbf{Does it look like a sensor fault?} The IMOS-trained model, on tank readings converted to $^\circ$C / PSU
+    \item \textbf{Could the water really do that?} Tank physics:
+    \begin{itemize}
+        \item step faster than a heater, ATO pump or water change can move it (salinity limit scales with tank volume)
+        \item impossible values: pH 7.0 / 10.0 buffers, SG 1.000 in air
+        \item flat line longer than clean water ever holds still
+    \end{itemize}
+\end{enumerate}
+A bad jump is held until the reading returns to its old level. Then every version is graded by Polyptik every 6 hours and compared with the grade of the \textbf{true water}. Tuned on one set of tanks, tested on another with different sizes.
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ2: ocean knowledge alone hides real emergencies}
+\begin{columns}[c]
+\column{0.42\textwidth}
+\small
+\begin{tabular}{lrr}
+\toprule
+Test tanks & Ocean only & Physics / two-step \\
+\midrule
+faults caught      & 87\% & 79 / 70\% \\
+real events touched & 99\% & \textbf{0\%} \\
+false alarms / wk  & 71   & 0.04 / 0.02 \\
+wrong grades fixed & 78\% & \textbf{88 / 85\%} \\
+real problems shown stable & 227 / 273 & \textbf{0} \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\begin{itemize}
+    \item in the ocean every sudden change \emph{is} the sensor
+    \item physics does the separating
+    \item the ocean model alone catches slow drift
+\end{itemize}
+\column{0.58\textwidth}
+\includegraphics[width=\linewidth]{rq2_grades.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ2: what the detector removes}
+\centering
+\includegraphics[width=0.92\linewidth]{rq2_examples.png}\\
+\small red dots = removed as sensor fault; ATO dump and bad water change are left alone; slow drift is missed
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ3: a healthy reef often fails the engine}
+\begin{columns}[c]
+\column{0.38\textwidth}
+\begin{itemize}
+    \item 289{,}142 grader calls, 40{,}342 reef-weeks
+    \item Stable: \textbf{83\%} at sensitivity 1, 59\% at 3, \textbf{38\%} at 5
+    \item event-free simulated tanks: 100\% stable at 1--4
+    \item 70--80\% of failures are the \textbf{level} check, not swings
+\end{itemize}
+\column{0.62\textwidth}
+\includegraphics[width=\linewidth]{rq3_states.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ3: it is the seasons, not instability}
+\begin{columns}[c]
+\column{0.4\textwidth}
+\begin{itemize}
+    \item reef temperature 70.8--83.7\,$^\circ$F (5th--95th pct)
+    \item below the 76\,$^\circ$F floor in 34\% of weeks, above 80.5\,$^\circ$F in 28\%
+    \item reef salinity (SG 1.0267) is ``too salty'' for the SPS setting
+    \item targets widened: 91.5\% stable at sensitivity 3
+\end{itemize}
+\column{0.6\textwidth}
+\includegraphics[width=\linewidth]{rq3_monthly.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{RQ4: pandas vs Dask vs Spark}
+\begin{columns}[c]
+\column{0.4\textwidth}
+\small
+\begin{tabular}{lrrr}
+\toprule
+100\% of files (s) & pandas & Dask & Spark \\
+\midrule
+clean (per file)    & 3{,}762 & \textbf{962} & skipped \\
+rolling features    & OOM & \textbf{16} & 322 \\
+global group-by     & OOM & 243 & \textbf{67} \\
+grader (pure Python) & 468 & \textbf{346} & stalled \\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\begin{itemize}
+    \item pandas: fastest when it fits, OOM at 43M rows
+    \item Dask: wins work that splits by file
+    \item Spark SQL: wins the global aggregation; 18~s start-up, Python bridge slow on Windows
+\end{itemize}
+\column{0.6\textwidth}
+\includegraphics[width=\linewidth]{rq4_benchmarks.png}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------
+\begin{frame}{Takeaways}
+\begin{itemize}
+    \item 18 years of reef data teach what a fouled sensor looks like, but \textbf{not} how to read a tank on their own
+    \item checking every alarm against the tank's physics hides no real event and fixes most fault-driven wrong grades
+    \item aquarium ``stability'' is stricter than nature, mostly through fixed targets
+\end{itemize}
+\vspace{6pt}
+\textbf{Next for Polyptik}
+\begin{itemize}
+    \item feasibility gate before grading (needs only tank volume, pure Python)
+    \item ``check your probe'' prompt for drifts physics cannot rule out
+    \item limits: simulated tank events, single laptop for RQ4
+\end{itemize}
+\end{frame}
+
+\begin{frame}
+\centering
+\Large Questions?
+\end{frame}
+
+\end{document}
