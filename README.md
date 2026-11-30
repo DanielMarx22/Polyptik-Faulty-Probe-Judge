@@ -61,8 +61,8 @@ Scripts 07 and 08 import the grading engine from the Polyptik repo
 `report/report.tex` with `report/references.bib`, written in the course
 final-report template. Figures are read from `../results/figures/`. Build with
 `latexmk -pdf report.tex` from `report/`, or upload `overleaf_report.zip`
-(the `report/` and `results/figures/` folders) to Overleaf and set the main
-file to `report/report.tex`. Slides: `presentation/slides.pptx` for the talk;
+(report.tex and references.bib at the top, figures in `results/figures/`) to
+Overleaf as a new project. Slides: `presentation/slides.pptx` for the talk;
 `presentation/slides.tex` builds the same way as the report.
 
 ## Setup
