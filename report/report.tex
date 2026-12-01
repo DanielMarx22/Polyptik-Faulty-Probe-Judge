@@ -557,7 +557,8 @@ only the scheduler differs).
     resources were used.
     \item \textbf{Code and data availability:} all code, the README with the
     run order, and the summary tables and figures are in the submitted archive
-    (tracked in a local git repository). Raw and intermediate data (about 17~GB) are not
+    and on GitHub at
+    \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge}. Raw and intermediate data (about 17~GB) are not
     included; script 00 re-downloads the public IMOS files. Scripts 07--09
     import the Polyptik grading engine (\texttt{backend/api/tank\_state.py}),
     a separate code base whose path is set in \texttt{scripts/config.py}.
@@ -1267,8 +1268,9 @@ Category & Type & Events & Ocean only & Physics only & Two-step \\
 
 \section{Reproducibility Checklist}
 \begin{itemize}[label=$\checkmark$]
-    \item Code is included in the submitted archive (tracked in a local git
-    repository); \texttt{README.md} gives the run order.
+    \item Code is included in the submitted archive and in the public
+    repository \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge};
+    \texttt{README.md} gives the run order.
     \item Environment file \texttt{requirements.txt} pins every package version
     used (Python 3.14.0; PySpark needs Java 17 or newer).
     \item Random seeds are fixed: \texttt{SEED = 523} in
