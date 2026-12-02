@@ -59,7 +59,7 @@
     \textit{Course: CS 523 - Python for Big Data} \\
     \textit{Instructor: Prof. Sayanton Dibbo}
 }
-\date{December 1, 2026}
+\date{December 2, 2026}
 
 \begin{document}
 
@@ -67,32 +67,26 @@
 
 % ---------------------------------------------------------------------
 \begin{abstract}
-Reef-aquarium controllers log temperature, pH and salinity every ten minutes,
-and the software built on top of them, including the Polyptik grading engine,
-treats every logged value as real. Probes, however, fail constantly. This
-project asks whether eighteen years of quality-controlled ocean data can teach
-software to tell a broken probe from a real tank emergency. The Integrated
-Marine Observing System (IMOS) archive for nine Great Barrier Reef moorings and
-the Heron Island pH mooring (1{,}399 NetCDF files, 9.4~GB, 788 million raw
-readings) is cleaned with Dask and xarray into 43.3 million 10-minute rows,
-summarised with Spark SQL, and turned into rolling and climatological features
-with Dask. (RQ1) On held-out deployments, a random forest recovers the IMOS
-expert flags with an F1 of 0.78 for salinity and 0.54 for temperature, against
-0.33 and 0.19 for the standard QARTOD rules, while an unsupervised Isolation
-Forest is barely better than chance. (RQ2) On 200 simulated reef tanks with
-known ground truth, the ocean-trained model alone would hide 99\% of real
-emergencies, because in the ocean every sudden change is a sensor error.
-Checking every alarm against tank physics removes that failure: no real event
-is hidden, and 85--88\% of the wrong grades caused by faulty probes are
-corrected. (RQ3) Run unchanged on 40{,}342 reef-weeks, Polyptik grades a healthy
-reef \textsc{Stable} only 83\% of the time at its loosest setting and 38\% at
-its strictest; 70--80\% of the failures come from the absolute targets, mostly
-seasonal temperature. (RQ4) No framework wins everywhere: pandas is fastest on
-small inputs but runs out of memory on the two whole-dataset jobs, Dask is 3.9
-times faster than pandas on per-file cleaning and 20 times faster than Spark on
-rolling features, and Spark SQL is 3.6 times faster than Dask on the global
-group-by. The main limitation is that the tank results rest on simulated
-events; the next step is to run the physics gate on real user tanks.
+Reef-aquarium software, including the Polyptik grading engine, treats every
+logged probe value as real, yet probes fail constantly. This project tested
+whether eighteen years of quality-controlled ocean data can teach software to
+tell a broken probe from a real tank emergency. The IMOS archive for ten Great
+Barrier Reef sites (1{,}399 NetCDF files, 9.4~GB, 788 million readings) was
+cleaned with Dask into 43.3 million 10-minute rows, summarised with Spark SQL
+and turned into features with Dask. (RQ1) On held-out deployments, a random
+forest recovered the expert flags with an F1 of 0.78 for salinity and 0.54 for
+temperature, against 0.33 and 0.19 for the standard QARTOD rules. (RQ2) On 200
+simulated tanks, the ocean-trained model alone showed 83\% of real emergencies
+as \textsc{Stable}, because in the ocean every sudden change is a sensor error.
+Checking each alarm against tank physics hid no real event and corrected
+85--88\% of the wrong grades caused by faulty probes. (RQ3) On 40{,}342
+reef-weeks, Polyptik graded a healthy reef \textsc{Stable} only 38--83\% of the
+time, depending on sensitivity, mostly because seasonal temperature leaves its
+fixed targets. (RQ4) No framework won everywhere: pandas was fastest on small
+inputs but ran out of memory on whole-dataset jobs, Dask was 3.9 times faster
+than pandas on per-file cleaning, and Spark SQL was 3.6 times faster than Dask
+on the global group-by. The main limitation is that the tank results rest on
+simulated events.
 \end{abstract}
 
 \noindent\textbf{Keywords:} big data, Dask, PySpark, anomaly detection, sensor
@@ -136,7 +130,8 @@ The research questions are unchanged from the proposal.
 \begin{itemize}
     \item \textbf{RQ1:} With the expert flags hidden, how well do rule-based
     tests (QARTOD), an unsupervised detector (Isolation Forest) and supervised
-    tree models recover the IMOS bad-data flags?
+    tree models (random forest and gradient boosting) recover the IMOS
+    bad-data flags?
     \item \textbf{RQ2:} In home-tank data, can a detector built from ocean data
     separate faulty probes from real events, and how many wrong grades does it
     fix without hiding real problems?
@@ -163,6 +158,14 @@ The research questions are unchanged from the proposal.
     (Section~\ref{sec:res-rq3}), and a measured comparison of pandas, Dask and
     Spark on four jobs at three data sizes (Section~\ref{sec:scaling}).
 \end{enumerate}
+
+\subsection{Report Organization}
+The rest of this report is organized as follows. Section~\ref{sec:background}
+reviews related work, Section~\ref{sec:method} describes the data and methods,
+Section~\ref{sec:results} presents the results, Section~\ref{sec:discussion}
+discusses them, Sections~\ref{sec:challenges} and~\ref{sec:limitations} cover
+challenges and limitations, Section~\ref{sec:future} proposes future
+directions, and Section~\ref{sec:conclusion} concludes.
 
 % =====================================================================
 \section{Background and Related Work}
@@ -213,7 +216,18 @@ The research questions are unchanged from the proposal.
 \subsection{Dataset}
 \label{sec:dataset}
 
-\begin{table}[tbp]
+\paragraph{IMOS Great Barrier Reef archive.} All delayed-mode temperature and
+CTD files for nine Great Barrier Reef moorings, plus the acidification mooring
+at Heron Island (Wistari Reef, site code GBRWIS), were downloaded: 1{,}399
+NetCDF files, 9.4~GB. Seven files are older re-processings of the same
+deployment and were dropped, leaving 1{,}392 files from 247 deployments.
+Temperature loggers record every 10--20~seconds (SBE56 and RBR loggers) or
+every 5~minutes (SBE39); CTD instruments (SBE37) record temperature and
+salinity every 1--5~minutes; the pH mooring records every two to three hours.
+Table~\ref{tab:dataset} summarises both datasets and
+Figure~\ref{fig:coverage} shows the coverage.
+
+\begin{table}[H]
     \centering
     \caption{Dataset summary.}
     \label{tab:dataset}
@@ -242,17 +256,7 @@ The research questions are unchanged from the proposal.
     \end{tabularx}
 \end{table}
 
-\paragraph{IMOS Great Barrier Reef archive.} All delayed-mode temperature and
-CTD files for nine Great Barrier Reef moorings, plus the acidification mooring
-at Heron Island (Wistari Reef, site code GBRWIS), were downloaded: 1{,}399
-NetCDF files, 9.4~GB. Seven files are older re-processings of the same
-deployment and are dropped, leaving 1{,}392 files from 247 deployments.
-Temperature loggers record every 10--20~seconds (SBE56 and RBR loggers) or
-every 5~minutes (SBE39); CTD instruments (SBE37) record temperature and
-salinity every 1--5~minutes; the pH mooring records every two to three hours.
-Figure~\ref{fig:coverage} shows the coverage.
-
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.8\linewidth]{imos_coverage.png}
 \caption{Good in-water temperature readings per site and year. Coverage is
@@ -267,7 +271,7 @@ be generated. Each simulated tank runs a small physical model at 10-minute
 steps for 28 days: a heater with a $\pm$0.2\,$^\circ$F thermostat, heat
 exchange with a room that warms by day, lights driving pH through
 photosynthesis with a three-hour lag, and evaporation replaced by an ATO pump
-behind a float switch. Two kinds of event are injected at known times
+behind a float switch. Two kinds of event were injected at known times
 (Figure~\ref{fig:tankevents}):
 \begin{itemize}
     \item \textbf{Real events} change the water: a water change with badly mixed
@@ -277,15 +281,26 @@ behind a float switch. Two kinds of event are injected at known times
     stuck value, a slow drift, an offset, calibration fluid, and a probe lifted
     out of the water.
 \end{itemize}
-To stop the detector from learning the generator, two sets are made with
+The two kinds differ in how fast they move a reading. Real events come from
+the physical model itself, so the water changes only as fast as the tank's
+equipment allows: a stuck heater warms it at that tank's heater rate (drawn
+between 1 and 2\,$^\circ$F per hour), and a stuck ATO dilutes it at the pump
+rate (2--5~gal/h) relative to the tank volume. Sensor faults are added to the
+probe reading instead. A spike or offset jumps in a single 10-minute step,
+while a drift creeps to its full size over two to seven days. Each event has a
+random \emph{strength} that scales the size of spikes, offsets and drifts
+(3\,$^\circ$F, 0.4~pH or 0.003~SG at strength 1) and the severity of a bad
+water change; the other real events are sized by the tank's own equipment and
+the event's duration.
+To stop the detector from learning the generator, two sets were made with
 different settings: a \emph{tune} set (20, 40 and 75~gallon tanks, event
 strength 0.7--1.0) and a \emph{test} set (30, 55, 90 and 150~gallons, strength
 0.5--1.3). Each has 100 tanks, about 20\% of which have no events. The tank is
 deliberately not a copy of the reef: its thermostat keeps temperature tighter,
-while its pH swings five times more, as in real closed systems with a strong
+while its pH swings six times more, as in real closed systems with a strong
 photoperiod (Table~\ref{tab:dailyrange} in Appendix~\ref{app:extra}).
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.9\linewidth]{tank_event_examples.png}
 \caption{One example of every simulated event in the test set: probe reading
@@ -297,13 +312,17 @@ as faults, which is what makes RQ2 hard.}
 
 \subsection{Data Cleaning and Preprocessing}
 
-Each file is reduced to 10-minute averages (the Apex sampling rate). The two
-flag schemes are mapped onto one label: IMOS flags 1--2 (WOCE 2) are
-\emph{good}, 3 is \emph{suspect}, 4 is \emph{bad}, and 0 or 9 (WOCE 1, 9) are
-\emph{unchecked}. A bin is labelled with its worst flag, but never \emph{good}
+Each file was reduced to 10-minute averages (the Apex sampling rate). The
+archive uses two flag schemes: the temperature and salinity files use the IMOS
+scheme, while the pH mooring uses the scheme of the World Ocean Circulation
+Experiment (WOCE), in which the same numbers mean different things (2 is
+``probably good'' in IMOS but ``good'' in WOCE, and 1 is ``good'' in IMOS but
+``not checked'' in WOCE). Both were mapped onto one label: IMOS flags 1--2
+(WOCE 2) became \emph{good}, 3 \emph{suspect}, 4 \emph{bad}, and 0 or 9
+(WOCE 1, 9) \emph{unchecked}. A bin was labelled with its worst flag, but never \emph{good}
 if any reading in it was unchecked.
-Readings outside the deployment window recorded in the file metadata are
-marked \emph{on deck}. Values are also converted to the units an aquarium
+Readings outside the deployment window recorded in the file metadata were
+marked \emph{on deck}. Values were also converted to the units an aquarium
 controller reports: $^\circ$F, and specific gravity (SG) at 25\,$^\circ$C
 computed from practical salinity with TEOS-10, which gives the familiar 1.0264
 at 35~PSU. The result is 788.5 million raw readings reduced to 43.3 million rows
@@ -319,7 +338,7 @@ sensor reads slightly off (Figure~\ref{fig:flagexample}). Because on-deck
 readings are trivially easy to detect and would inflate every score, all of RQ1
 uses in-water rows only.
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{imos_flag_example.png}
 \caption{The salinity deployment with the most in-water flags (GBROTE,
@@ -348,7 +367,14 @@ compromise is listed under Limitations.
 \subsection{Workflow and Architecture}
 \label{sec:workflow}
 
-\begin{figure}[tbp]
+The pipeline is ten numbered Python scripts (Figure~\ref{fig:workflow}).
+Script 00 downloads the 1{,}399 files eight at a time; 01 cleans them into
+0.95~GB of Parquet; 02 simulates the tanks; 03 runs the Spark SQL summaries and
+the 205{,}388 hourly normals; 05 writes 6.8~GB of features; 06--09 answer the
+four research questions, with 100{,}000 grader calls in 07 and 289{,}142 in 08.
+Raw and intermediate data live outside the synced project folder.
+
+\begin{figure}[H]
     \centering
     \begin{tikzpicture}[
         box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize,
@@ -390,23 +416,16 @@ compromise is listed under Limitations.
     \label{fig:workflow}
 \end{figure}
 
-The pipeline is ten numbered Python scripts (Figure~\ref{fig:workflow}).
-Script 00 downloads the 1{,}399 files eight at a time; 01 cleans them into
-0.95~GB of Parquet; 02 simulates the tanks; 03 runs the Spark SQL summaries and
-the 205{,}388 hourly normals; 05 writes 6.8~GB of features; 06--09 answer the
-four research questions, with 100{,}000 grader calls in 07 and 289{,}142 in 08.
-Raw and intermediate data live outside the synced project folder.
-
-Three design choices matter for scale. First, the data are stored in
+Three design choices matter for scale. First, the data were stored in
 \emph{long} format, one row per (time, variable), so each variable keeps its own
 flag and every stage can treat temperature, salinity and pH uniformly. Second,
-the cleaning and feature stages are embarrassingly parallel per file, so they
-are written as one Dask task per file with the multiprocessing scheduler, which
+the cleaning and feature stages process each file independently, with no
+data shared between files, so they were written as one Dask task per file with the multiprocessing scheduler, which
 avoids the Python global interpreter lock and keeps each worker's memory to one
 file. Third, the cross-file aggregations (overview tables, the 205{,}388-row
-hourly-normals table grouped by site, depth, month and local hour) are written
+hourly-normals table grouped by site, depth, month and local hour) were written
 in Spark SQL over the whole Parquet dataset, where the optimiser handles the
-shuffle. Timestamps are written at microsecond precision so that Spark can read
+shuffle. Timestamps were written at microsecond precision so that Spark can read
 the Parquet files that pandas wrote.
 
 \paragraph{RQ1 detectors} (separately for temperature and salinity).
@@ -416,35 +435,54 @@ the Parquet files that pandas wrote.
 as a flag. \emph{Isolation Forest}: 200 trees, 512 samples each, no labels.
 \emph{Random forest}: 200 trees, minimum leaf 10, weighted. \emph{Gradient
 boosting}: histogram gradient boosting, learning rate 0.05, 31 leaves, minimum
-leaf 200, L2 penalty 1, weighted. Every flagged row is kept and good rows are sampled at 2\% (train, validation)
+leaf 200, L2 penalty 1, weighted. Every flagged row was kept and good rows were sampled at 2\% (train, validation)
 or 5\% (test) with weight $1/p$, so the models train on 0.94 million rows while
 all metrics estimate performance on the full 41.9 million in-water rows. GBRWIS
-is excluded from RQ1 because its two- to three-hourly sampling leaves the
+was excluded from RQ1 because its two- to three-hourly sampling leaves the
 10-minute features empty.
 
 \paragraph{RQ2 two-step detector.} The detector asks two questions of every
-probe reading. \emph{Step 1, does it look like a sensor fault?} Tank readings
-are converted to ocean units ($^\circ$C, PSU), given exactly the features of
-script 05 (with the tank's own hourly normals taken from its first three
-event-free days), and scored by the supervised RQ1 model with the best
-validation PR-AUC: random forest for temperature, gradient boosting for
-salinity. pH uses the QARTOD rules because the reef pH mooring is too sparse to
-train on. \emph{Step 2, could the water really have done that?} Three physical
-checks are applied in aquarium units (Table~\ref{tab:physics}): a step larger
-than the fastest real process plus probe noise; a value no tank water can have
-(the pH~7 and pH~10 calibration buffers, or SG~1.000 for a probe in air); and a
-flat line longer than 1.5 times the longest run of identical readings seen in
-clean tune-set water. The salinity limit depends on the tank volume, which an
-owner knows: an ATO pump of up to 5~gal/h dilutes a 30-gallon tank five times
-faster than a 150-gallon one. An impossible jump starts a \emph{hold} that
-lasts until the reading returns within half the jump of its pre-jump level; a
-hold that never returns within 80~h is treated as a real level change, and a
-jump straight out of an already-flagged reading is treated as the probe
-recovering. A physics episode is called a sensor fault only if the ocean model
-also fires somewhere inside it. The flat-line length is the only value tuned,
-and only on the tune set; every other limit comes from physics.
+probe reading, and each question is answered by a separate component.
 
-\begin{table}[tbp]
+\emph{Step 1, does it look like a sensor fault?} This step reuses RQ1 without
+retraining. For each probe type, the detector with the highest PR-AUC on the
+validation deployments was kept: the random forest for temperature and gradient
+boosting for salinity. pH uses the QARTOD rules, because the single reef pH
+mooring is too sparse to train on. Tank readings were converted to ocean units
+($^\circ$C, PSU) and given exactly the features of script 05, with the tank's
+own hourly normals taken from its first three event-free days. For each
+reading the model returns the estimated probability that IMOS experts would
+flag it (for the random forest, the share of its 200 trees that vote
+``flagged''), and the reading was called a fault when that probability passes
+the threshold chosen on the validation deployments in RQ1. These three
+detectors together are called the \emph{ocean model} below.
+
+\emph{Step 2, could the water really have done that?} Three physical checks
+were applied in aquarium units (Table~\ref{tab:physics}). The limits describe
+the tank, not the ocean: each comes from the fastest process that can change
+the water of a home aquarium. (i) \emph{Too fast}: a step larger than the
+fastest real process plus probe noise, for example a heater that warms the
+water by at most about 2\,$^\circ$F per hour. (ii) \emph{Impossible value}: a
+reading no tank water can have, such as the pH~7 and pH~10 calibration buffers
+or SG~1.000 for a probe in air. (iii) \emph{Flat too long}: a run of identical
+readings longer than 1.5 times the longest run seen in clean tune-set water.
+Only the salinity limit depends on tank size, which an owner knows: an ATO pump
+of up to 5~gal/h dilutes a 30-gallon tank five times faster than a 150-gallon
+one. A change that was physically possible was treated as real and kept, however
+large or sudden it is. An impossible jump starts a \emph{hold} that lasts until
+the reading returns within half the jump of its pre-jump level; a hold that
+never returned within 80~h was treated as a real level change, and a jump
+straight out of an already-flagged reading was treated as the probe recovering.
+
+\emph{Combining the steps.} Three filters were compared. \emph{Ocean only}
+removes every reading the ocean model flags; \emph{physics only} removes every
+reading inside a physics episode; the \emph{two-step} detector removes a
+physics episode only if the ocean model also fires somewhere inside it.
+Removed readings were deleted before the grading engine sees the series. The
+flat-line length is the only value tuned, and only on the tune set; every
+other limit comes from physics.
+
+\begin{table}[H]
 \centering
 \caption{Physical feasibility limits used in step 2 (per 10-minute step).
 $V$ is tank volume in gallons.}
@@ -462,8 +500,9 @@ Salinity    & $\max\!\big(\tfrac{(\mathrm{SG}-1)\cdot 5}{6V},\,0.0008\big)$ & 0.
 \end{tabular}}
 \end{table}
 
-\paragraph{RQ3 grading engine.} The engine (\texttt{tank\_state.py}) is
-imported unchanged. For each parameter it computes five penalties:
+\paragraph{RQ3 grading engine.} The engine (\texttt{tank\_state.py}) belongs
+to the proprietary Polyptik code base, is not part of this project's
+repository, and was imported unchanged. For each parameter it computes five penalties:
 \emph{level} (distance from an ideal band that tightens with sensitivity),
 \emph{swing} (24~h range against an allowance), \emph{drift} (a Theil--Sen
 trend~\cite{sen1968estimates} over 2, 4 and 7 days), \emph{staleness}, and a
@@ -471,14 +510,14 @@ trend~\cite{sen1968estimates} over 2, 4 and 7 days), \emph{staleness}, and a
 soft OR and the score $100 - \text{penalty}$ is \textsc{Stable} at 78 or more
 and \textsc{Critical} below 45. Each site becomes one ``tank'': good in-water
 readings from the shallowest instrument at 30~m or less, in $^\circ$F and SG,
-plus pH at GBRWIS. A 7-day window ending at local noon is graded for every day
+plus pH at GBRWIS. A 7-day window ending at local noon was graded for every day
 with at least five days of temperature data, at all five sensitivities: 40{,}342
 reef-weeks across 10 sites from 2007 to 2026. A \emph{level-free} run at
 sensitivities 3 and 5 uses the engine's own custom-target feature to widen
 every target to its hard limits, so only swing, drift and recovery can fail. The
-42 simulated tanks with no events are graded the same way as a reference.
+42 simulated tanks with no events were graded the same way as a reference.
 
-\paragraph{RQ4 benchmark.} Four jobs are run on a random 1\%, 10\% and 100\% of
+\paragraph{RQ4 benchmark.} Four jobs were run on a random 1\%, 10\% and 100\% of
 the files, with the same files for every framework: \emph{clean} (script 01's
 per-file NetCDF function, which Spark cannot read natively, so only the
 scheduler differs); \emph{features} (per-instrument diff and 1~h / 24~h rolling
@@ -496,19 +535,23 @@ only the scheduler differs).
     \texttt{requirements.txt}).
     \item \textbf{Big Data frameworks:} Dask 2026.8 with the multiprocessing
     scheduler, 8 worker processes, one task per NetCDF or Parquet file (1{,}392
-    tasks for cleaning and features); PySpark 4.2 in \texttt{local[8]} mode on
+    tasks for cleaning and features); PySpark 4.2 in local mode (\texttt{local[*]}, which uses all 8 hardware
+    threads, written \texttt{local[8]} below) on
     Java 23, reading the hive-partitioned Parquet dataset (one partition per
     site) for the summaries and normals.
     \item \textbf{Hardware:} one Windows 11 laptop, Intel Core i5-1135G7
     (4 cores, 8 threads, 2.4~GHz), 8~GB RAM, local SSD. No cluster or cloud
     resources were used.
-    \item \textbf{Code and data availability:} all code, the README with the
-    run order, and the summary tables and figures are in the submitted archive
-    and on GitHub at
-    \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge}. Raw and intermediate data (about 17~GB) are not
-    included; script 00 re-downloads the public IMOS files. Scripts 07--09
-    import the Polyptik grading engine (\texttt{backend/api/tank\_state.py}),
-    a separate code base whose path is set in \texttt{scripts/config.py}.
+    \item \textbf{Code and data availability:} all project code (scripts
+    00--09 and the notebooks), the README with the run order, and the summary
+    tables and figures are in the submitted archive and on GitHub at
+    \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge}
+    (commit \texttt{e08725a}). Raw and intermediate data (about 17~GB) are not
+    included; script 00 re-downloads the public IMOS files. The Polyptik
+    grading engine (\texttt{backend/api/tank\_state.py}) that scripts 07--09
+    import is proprietary and is \emph{not} included in the archive or the
+    repository; its path is set in \texttt{scripts/config.py}. Scripts 00--06
+    and the clean, features and normals jobs of script 09 run without it.
 \end{itemize}
 
 \subsection{Evaluation Metrics and Protocol}
@@ -519,33 +562,52 @@ only the scheduler differs).
     main score because the temperature flag rate is only 0.2\%, where ROC-AUC
     looks good for almost any detector. Event recall is added because one
     caught reading is enough to alert a person to a whole faulty stretch.
-    \item \textbf{Tank separation (RQ2):} share of sensor faults caught, share
-    of real events wrongly touched, false-alarm episodes per tank-week, and,
-    most importantly, effect on the engine's grade: the share of wrong grades
-    corrected and the number of real problems \emph{hidden} (true water graded
-    \textsc{Warning} or \textsc{Critical} after a real event in the last 24~h,
-    filtered version graded \textsc{Stable}).
+    \item \textbf{Tank separation (RQ2):} measured at three levels, from the
+    most lenient to the most important. \emph{Events}: the share of sensor
+    faults \emph{caught} (at least one reading flagged) and of real events
+    \emph{touched} (at least one reading wrongly flagged as a fault).
+    \emph{Readings}: the share of readings inside sensor faults, real events
+    and clean water that a filter removes, and the number of separate false
+    alarms on clean water per tank-week. \emph{Grades}, the level an owner
+    actually sees: in each six-hourly grading check (see Protocol), whether
+    the filtered series gets the same grade as the true water. Two numbers are
+    reported here: the share of fault-caused wrong grades that the filter
+    corrects, and the number of checks in which a real problem is
+    \emph{hidden}, meaning the true water was graded \textsc{Warning} or
+    \textsc{Critical} after a real event in the last 24~h but the filtered
+    series was graded \textsc{Stable}.
     \item \textbf{Grading (RQ3):} share of 7-day windows in each grade at each
     sensitivity, and the share of non-stable weeks caused by each check.
     \item \textbf{Systems performance (RQ4):} job wall time excluding session
     start-up, and peak resident memory of the whole process tree (including
     Dask workers, the Spark JVM and Spark's Python workers), sampled every
-    0.2~s from a parent process. A run is stopped as out of memory once
-    resident memory passes 6~GB or committed memory passes 7.5~GB; committed
+    0.2~s from a parent process. A run was stopped as out of memory once
+    resident memory passed 6~GB or committed memory passed 7.5~GB; committed
     memory is needed because Windows pages a thrashing process out, so its
-    resident size can read near zero. Runs are limited to 90 minutes.
+    resident size can read near zero. Runs were limited to 90 minutes.
     \item \textbf{Baselines:} QARTOD rules (RQ1); raw, unfiltered probe readings
     and the ocean-only detector (RQ2); simulated event-free tanks (RQ3);
     single-core pandas (RQ4).
-    \item \textbf{Protocol:} deployments, not rows, are split 60/15/25 (seed
+    \item \textbf{Protocol:} deployments, not rows, were split 60/15/25 (seed
     523), because neighbouring 10-minute readings are almost identical and a row
-    split would leak. Decision thresholds are chosen to maximise F1 on the
-    validation deployments, and the test deployments are scored once. For RQ2,
-    every limit is set from physics or on the tune tanks and the test tanks are
-    scored once. Every six hours from day 3 to day 28, each tank is graded at
+    split would leak. Decision thresholds were chosen to maximise F1 on the
+    validation deployments, and the test deployments were scored once. For RQ2,
+    every limit was set from physics or on the tune tanks and the test tanks were
+    scored once. Every six hours from day 3 to day 28, each tank was graded at
     sensitivity 3 on five versions of its last seven days: the \emph{true
     water}, the \emph{raw} readings, and the readings left after each of the
     three detectors removes what it calls a fault.
+    \item \textbf{Variability and statistical tests:} every result comes from
+    one fixed split (seed 523) and, for RQ4, one run per configuration, so no
+    standard deviations or significance tests are reported. Cross-validation
+    was not used because the unit of independence is the deployment: the 217
+    usable deployments differ greatly in length and site, so folds would be
+    unbalanced, and a single deployment-level split with the test set scored
+    once was preferred. Small differences between detectors or frameworks
+    should therefore not be read as significant; the main findings (for
+    example 227 against 0 hidden real problems in RQ2, or 16~s against 322~s
+    for rolling features in RQ4) are far larger than plausible run-to-run
+    variation. Section~\ref{sec:limitations} returns to this point.
 \end{itemize}
 
 % =====================================================================
@@ -568,7 +630,7 @@ while QARTOD catches 21\% of temperature runs. The trees are good at long
 drifting episodes, which hold most flagged readings; the rules are good at
 short glitches.
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
 \caption{RQ1 detectors on held-out deployments (in-water rows only). Test sets
 represent 9.10M temperature rows (0.20\% flagged, 717 flagged runs) and 1.30M
@@ -596,25 +658,40 @@ Variable & Detector & Precision & Recall & F1 & ROC-AUC & PR-AUC & Event recall 
 
 \label{sec:res-rq2}
 \paragraph{RQ2: bad probe or real problem?} Table~\ref{tab:rq2} scores each
-detector per event and per reading. \textbf{The ocean model alone is unusable
-in a tank.} It catches 87\% of sensor faults, but it also flags 99\% of real
-events and 9.6\% of clean readings, about 71 false alarms per tank per week.
-Removing what it flags would hide an ATO dump, a heater stuck on or a bad water
-change from the owner. \textbf{Physics separates the two cases.} With the
-feasibility checks, no real event in the test set has a single reading removed,
-and false alarms drop to 0.02--0.04 per tank-week. On the tune set, whose
+filter at the event and reading levels; the grade level follows below. The
+three levels answer different questions, and for the ocean model the gap
+between them matters.
+
+\textbf{The ocean model alone is unusable in a tank.} It catches 87\% of
+sensor faults, but it also touches 99\% of real events: in almost every real
+event at least one reading is called a fault. This is a lenient measure, since
+a three-hour heater failure spans 18 ten-minute readings and one wrong reading
+is enough to count. The reading level shows that the damage goes well beyond
+single points: 40.9\% of all readings taken during real events are removed, so
+the engine loses much of the evidence that the water changed. The ocean model
+also flags 9.6\% of clean readings, about 71 false alarms per tank per week.
+The cause is the training data. Ocean water cannot change quickly, so almost
+every sudden change in the IMOS archive is a sensor error, and the model
+learned that sudden means broken. In a tank, an ATO dump, a heater stuck on or
+a bad water change is just as sudden and entirely real.
+
+\textbf{Physics separates the two cases.} With the feasibility checks, no real
+event in the test set has a single reading removed, and false alarms drop to
+0.02--0.04 per tank-week. On the tune set, whose
 20-gallon tanks dilute fastest, 2.9\% of real events (two ATO dumps) lose a few
 readings at their sharpest point, but none is mostly hidden. Calibration fluid,
 offsets, spikes and stuck probes are caught by physics in every case
 (Table~\ref{tab:rq2kinds} in Appendix~\ref{app:extra}).
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
-\caption{RQ2 detectors on the simulated tanks. ``Caught'': sensor-fault events
-with at least one reading flagged. ``Touched'': real events with at least one
-reading wrongly flagged as a fault. False alarms are separate flagged episodes
-on clean readings per tank-week. The test set uses tank sizes and event
-strengths never seen in tuning.}
+\caption{RQ2 filters on the simulated tanks, at the event and reading levels.
+``Caught'': sensor-fault events with at least one reading flagged.
+``Touched'': real events with at least one reading wrongly flagged as a fault.
+``Readings'': share of the readings inside those events (or in clean water)
+that the filter removes. False alarms are separate flagged episodes on clean
+readings per tank-week. The test set uses tank sizes and event strengths never
+seen in tuning.}
 \label{tab:rq2}
 \small
 \resizebox{\linewidth}{!}{%
@@ -637,14 +714,23 @@ Set & Method & Caught \% & Readings \% & Touched \% & Readings \% & Flagged \% &
 \end{tabular}}
 \end{table}
 
-\textbf{Effect on the grade.} Faulty probes push Polyptik's grade away from the
-true-water grade in 14\% of the six-hourly checks that follow a sensor fault
-(Figure~\ref{fig:rq2grades}). Filtering with physics only corrects 87.8\% of
-those wrong grades, and the two-step detector corrects 84.5\%; both raise
-agreement with the true water from 86.0\% to about 98\%. Ocean-only filtering
-corrects 78.0\% but, of the 273 checks in which the true water showed a real
-problem within the last 24~hours, shows 227 as \textsc{Stable}. Physics-only
-and two-step filtering hide none of them and never change a clean tank's grade.
+\textbf{Effect on the grade.} The grade level is the decisive test, because it
+is what an owner sees. Every six hours each test tank was graded on its true
+water, its raw probe readings and the three filtered versions
+(Figure~\ref{fig:rq2grades}). Faulty probes push the raw grade away from the
+true-water grade in 14\% of the checks that follow a sensor fault. Filtering
+with physics only corrects 87.8\% of those wrong grades and the two-step
+detector corrects 84.5\%; both raise agreement with the true water from 86.0\%
+to about 98\%. Physics misses only two fault types completely or in part, slow
+drifts (none caught) and about a third of out-of-water faults
+(Table~\ref{tab:rq2kinds}), which are the most likely source of the 12--15\%
+left uncorrected. Ocean-only filtering corrects
+78.0\% of the fault-caused wrong grades but creates a far worse error. In 273
+checks the true water showed a real problem within the last 24~hours; after
+ocean-only filtering, 227 of them (83\%) are graded \textsc{Stable}, so the
+owner would be told the tank is fine during most real emergencies.
+Physics-only and two-step filtering hide none of the 273 and never change a
+clean tank's grade.
 
 \label{sec:res-rq3}
 \paragraph{RQ3: does a healthy reef grade as stable?} No: the engine calls a
@@ -653,7 +739,7 @@ the default, and 38\% at the strictest (Table~\ref{tab:rq3}). The result is cons
 stable (GBRELR, GBRWIS) to 71\% (GBRLSH) at sensitivity~3. Simulated tanks with
 no events are stable in 100\% of weeks at sensitivities 1--4.
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
 \caption{RQ3: share of 7-day windows in each grade (\%). Reef: 40{,}342 windows
 from 10 sites, 2007--2026. Simulated tank: 964 windows from 42 event-free
@@ -694,7 +780,7 @@ leaves its band.
 
 \subsection{Figures and Analysis}
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{rq1_pr_curves.png}
 \caption{RQ1 precision--recall curves on held-out deployments, weighted to the
@@ -709,7 +795,7 @@ other detector at all recall levels below about 0.7. For temperature all curves
 fall quickly, which matches the low base rate and the fact that on a reef a
 fast temperature step is usually real.
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{rq2_examples.png}
 \caption{RQ2 two-step detector on test tanks. Red dots are readings removed as
@@ -722,7 +808,7 @@ are abrupt; the slow drift is not caught.}
 Figure~\ref{fig:rq2examples} shows the separation on individual tanks; its one
 visible failure, the slow drift, is analysed in the ablation below.
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.65\linewidth]{rq2_grades.png}
 \caption{Share of six-hourly Polyptik grades (sensitivity 3, test tanks) that
@@ -731,7 +817,7 @@ days: a sensor fault, a real event, both, or nothing.}
 \label{fig:rq2grades}
 \end{figure}
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.7\linewidth]{rq3_monthly.png}
 \caption{Share of reef weeks not graded stable at sensitivity 3, by month, with
@@ -751,7 +837,7 @@ timestamps are ordered differently inside the rolling windows.
 Table~\ref{tab:rq4} and Figure~\ref{fig:rq4} show that no framework wins
 everywhere; the answer depends on the shape of the job.
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
 \caption{RQ4 job time (s, excluding start-up) and peak resident memory of the
 whole process tree (GB). Workers: pandas 1, Dask 8 processes, Spark
@@ -820,7 +906,7 @@ and the JVM sat idle for over 20 minutes. Windows PySpark starts a fresh Python
 worker per task instead of forking from a daemon, which is the most likely
 source of both the overhead and the stall, but the cause was not confirmed.
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{rq4_benchmarks.png}
 \caption{RQ4 job time (top, log scale) and peak resident memory (bottom)
@@ -839,8 +925,8 @@ or ran out of memory; crosses mark out-of-memory runs.}
     from what this site normally shows at this depth, month and hour is
     suspect, which is the signature of a fouled sensor reading slightly off for
     weeks (Figure~\ref{fig:flagexample}).
-    \item \textbf{RQ2 detector steps.} Removing step 2 (ocean only) hides 227
-    of 273 real problems; removing step 1 (physics only) hides none and corrects
+    \item \textbf{RQ2 detector steps.} Removing step 2 (ocean only) shows 227
+    of 273 real-problem checks as \textsc{Stable}; removing step 1 (physics only) hides none and corrects
     slightly more wrong grades (87.8\% against 84.5\%). Requiring the ocean
     model to agree removes half of the remaining false alarms but costs ten
     points of fault recall, because the reef model often ignores a single spike
@@ -863,7 +949,7 @@ or ran out of memory; crosses mark out-of-memory runs.}
     2--7-day windows.
 \end{itemize}
 
-\begin{figure}[tbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.55\linewidth]{rq1_importance.png}
 \caption{Random forest feature importance (mean decrease in impurity).
@@ -878,10 +964,12 @@ Climatology deviation dominates for both variables.}
     random forest on climatology features, against 0.33 and 0.19 F1 for QARTOD
     (Table~\ref{tab:rq1}). QARTOD finds different, shorter faults (higher event
     recall), and an unsupervised Isolation Forest is not a substitute for labels.
-    \item[RQ2] Yes, but only with tank physics. The ocean model alone flags 99\%
-    of real events and would hide 227 of 273 real problems. The two-step and
-    physics-only detectors touch no real event in the test set, cut false alarms
-    to 0.02--0.04 per tank-week, and correct 84.5\% and 87.8\% of fault-caused
+    \item[RQ2] Yes, but only with tank physics. The ocean model alone touches
+    99\% of real events, removes 41\% of their readings, and at the grade
+    level shows 227 of 273 real-problem checks (83\%) as \textsc{Stable}. The
+    two-step and physics-only detectors remove no reading from any real event
+    in the test set, hide none of the 273 checks, cut false alarms to
+    0.02--0.04 per tank-week, and correct 84.5\% and 87.8\% of fault-caused
     wrong grades (Table~\ref{tab:rq2}, Figure~\ref{fig:rq2grades}).
     \item[RQ3] No. A healthy reef is stable in 83\% of weeks at sensitivity 1,
     59\% at the default and 38\% at sensitivity 5. The level check causes
@@ -937,8 +1025,8 @@ The reef pH daily ranges measured here (median 0.04, 99th percentile 0.13)
 sit within the 0.02--1.43 monthly pH ranges Hofmann et
 al.~\cite{hofmann2011ph} report across ecosystems, at the low end, as
 expected for a well-flushed outer reef. In RQ4 the results agree with the design
-goals of the tools: Dask targets embarrassingly parallel Python
-work~\cite{rocklin2015dask} and Spark SQL's optimiser targets relational
+goals of the tools: Dask targets Python work that splits into independent
+tasks~\cite{rocklin2015dask} and Spark SQL's optimiser targets relational
 aggregation~\cite{armbrust2015sparksql}. The single-machine setting removes
 Spark's main advantage, its ability to scale across a cluster.
 
@@ -964,7 +1052,10 @@ choosing the framework per stage rather than per project.
 \label{sec:challenges}
 % =====================================================================
 
-\begin{table}[tbp]
+Table~\ref{tab:challenges} lists the main problems met during the project
+and how each was handled.
+
+\begin{table}[H]
     \centering
     \caption{Main challenges and how they were addressed.}
     \label{tab:challenges}
@@ -1019,7 +1110,7 @@ choosing the framework per stage rather than per project.
     planned for week 15 if it worked well enough; it was not done and is the
     first future direction.
     \item \textbf{Timeline.} RQ3 was planned for week 11 but ran in week 15,
-    together with RQ1 and RQ2 (see the timeline table).
+    together with RQ1 and RQ2 (Table~\ref{tab:timeline}).
 \end{itemize}
 
 % =====================================================================
@@ -1090,7 +1181,8 @@ aquarium probe from a real emergency. Eighteen years of reef data are enough to
 learn what a fouled ocean sensor looks like (random forest F1 0.78 for
 salinity against 0.33 for QARTOD), but not enough, on their own, to read a home
 aquarium, because a tank's real emergencies look exactly like the ocean's
-sensor faults: the ocean model alone would hide 227 of 273 real problems.
+sensor faults: the ocean model alone would report the tank as stable in 227
+of the 273 checks (83\%) taken during real problems.
 Checking every alarm against the physics of the specific tank removes that
 danger: no real event was hidden, and 85--88\% of the wrong grades caused by
 bad probes were corrected, while the ocean model remains useful for the slow
@@ -1104,13 +1196,14 @@ before trusting any aquarium sensor.
 
 % =====================================================================
 \section*{Division of Labor}
-This was an individual project. Daniel Marx did all of the work: the
-proposal, data download and cleaning, the Spark and Dask pipeline, the tank
-simulator, all four analyses, the benchmark, the figures, this report and the
-presentation.
+This was an individual project. Daniel Marx planned and carried out all of
+the work: the proposal, data download and cleaning, the Spark and Dask
+pipeline, the tank simulator, all four analyses, the benchmark, the figures,
+this report and the presentation. An AI assistant was used for much of the
+coding and formatting, as described in the Acknowledgments.
 
 \section*{Project Timeline: Planned vs.\ Actual}
-\begin{table}[tbp]
+\begin{table}[H]
     \centering
     \caption{Planned (from the proposal) and actual project schedule.}
     \label{tab:timeline}
@@ -1134,6 +1227,15 @@ check-ins. Data were sourced from Australia's Integrated Marine Observing
 System (IMOS); IMOS is enabled by the National Collaborative Research
 Infrastructure Strategy (NCRIS). All computation ran on a personal laptop.
 
+\paragraph{Use of AI assistants.} Claude (Anthropic) was used throughout the
+project as a coding and writing assistant. It wrote most of the pipeline and
+analysis scripts from the author's instructions and helped debug them,
+converted the report into LaTeX and handled its formatting for PDF
+generation, helped build the presentation slides, and checked the report and
+slides for consistency with the result tables. The author set the research
+questions, directed and reviewed all code and text, and is responsible for
+the results and conclusions.
+
 % =====================================================================
 \bibliographystyle{plain}
 \bibliography{references}
@@ -1143,7 +1245,7 @@ Infrastructure Strategy (NCRIS). All computation ran on a personal laptop.
 \section{Additional Results}
 \label{app:extra}
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
 \caption{Daily range (maximum minus minimum within one local day) of good,
 in-water reef readings at 30~m or shallower versus clean simulated tank
@@ -1163,7 +1265,7 @@ Parameter & Source & Days & Median & 90th pct & 99th pct \\
 \end{tabular}
 \end{table}
 
-\begin{table}[tbp]
+\begin{table}[H]
 \centering
 \caption{RQ2 test-set events caught (sensor faults) or wrongly touched (real
 events), in \%, by type.}
@@ -1193,9 +1295,12 @@ Category & Type & Events & Ocean only & Physics only & Two-step \\
 
 \section{Reproducibility Checklist}
 \begin{itemize}[label=$\checkmark$]
-    \item Code is included in the submitted archive and in the public
-    repository \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge};
-    \texttt{README.md} gives the run order.
+    \item Project code is included in the submitted archive and in the public
+    repository \url{https://github.com/DanielMarx22/Polyptik-Faulty-Probe-Judge}
+    at commit \texttt{e08725a}; \texttt{README.md} gives the run order. The
+    one exception is the proprietary Polyptik grading engine, which is not
+    public, so scripts 07 and 08 and the grader job of script 09 can only be
+    re-run with access to it.
     \item Environment file \texttt{requirements.txt} pins every package version
     used (Python 3.14.0; PySpark needs Java 17 or newer).
     \item Random seeds are fixed: \texttt{SEED = 523} in
