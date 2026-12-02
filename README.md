@@ -63,7 +63,7 @@ Run from the `scripts/` folder, e.g. `..\.venv\Scripts\python 01_clean_imos.py`.
 | 08_polyptik_grader.py | Polyptik's grading engine, unchanged, on 7-day reef windows at all 5 sensitivities (`--summary` redraws tables and figures) | RQ3 |
 | 09_benchmarks.py | pandas vs Dask vs Spark, run time and peak memory at 1 %, 10 % and 100 % of the data (`--plot` redraws the figure) | RQ4 |
 
-Scripts 07 and 08 import the grading engine from the Polyptik repo
+Scripts 07, 08 and 09 import the grading engine from the Polyptik repo
 (`POLYPTIK` in `config.py`, default `~/OneDrive/Desktop/Polyptik/backend`).
 
 ## Report
