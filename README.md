@@ -1,4 +1,4 @@
-# Bad Sensor or Real Problem?
+# Bad Water or Bad Probe?
 
 CS 523 final project: using 18 years of IMOS Great Barrier Reef sensor data to tell
 broken aquarium sensors apart from real swings, and to check Polyptik's grading
