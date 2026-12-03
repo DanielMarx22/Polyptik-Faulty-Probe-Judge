@@ -23,3 +23,9 @@ Thumbs.db
 
 # submission archives (built from the repo)
 *.zip
+
+# final submission folder (copies of the deliverables)
+submission/
+
+# office lock files
+~$*

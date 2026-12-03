@@ -360,9 +360,9 @@ normals for that site, depth, month and local hour from the Spark job.
 Absolute levels are deliberately left out, so that a model trained on reef
 water can later be applied to a tank that sits at a different temperature.
 Rolling features look only at the instrument's own series, so they cannot leak
-across the split. The hourly normals do use good readings from all
-deployments, including test deployments; they never use flags, and this
-compromise is listed under Limitations.
+across the split. The hourly normals use only readings flagged good, from all
+deployments including test deployments; this compromise is listed under
+Limitations.
 
 \subsection{Workflow and Architecture}
 \label{sec:workflow}
@@ -1125,10 +1125,10 @@ and how each was handled.
     by automatic tests, so a model can partly relearn those rules, and the flags
     do not say \emph{why} a value is bad. Coverage is uneven across sites and
     pH comes from a single mooring sampled every two to three hours.
-    \item \textbf{Methods:} the hourly normals were computed from good readings
-    of all deployments, including test deployments; they never use flags, but
-    they give the climatology features slightly more information than a live
-    system would have. Hyper-parameters were set once from common defaults and
+    \item \textbf{Methods:} the hourly normals were computed from readings
+    flagged good in all deployments, including test deployments, so the test
+    deployments' readings and flags give the climatology features slightly more
+    information than a live system would have. Hyper-parameters were set once from common defaults and
     not searched.
     \item \textbf{Compute:} RQ4 runs on a single 4-core Windows laptop with
     8~GB of RAM. Spark's design advantage is in cluster settings that were not
